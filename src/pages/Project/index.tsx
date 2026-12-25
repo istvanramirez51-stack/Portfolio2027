@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUpRight, Minus, Plus } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { useGSAP } from '@gsap/react'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
 import { projects } from '../../data/projects'
 import NotFound from '../NotFound'
 
@@ -12,26 +14,30 @@ gsap.registerPlugin(useGSAP, ScrollTrigger)
 const pad = (n: number) => String(n).padStart(2, '0')
 const ease = 'ease-[cubic-bezier(0.7,0,0.2,1)] motion-reduce:transition-none'
 
-// pecah kalimat supaya bisa menyala kata demi kata
-const words = (text: string) =>
+// efek hover tiap kata: naik sedikit dan diberi blok warna
+const wordHover =
+  'inline-block transition-[translate,background-color,color] duration-300 hover:-translate-y-1 hover:bg-[var(--color-primary)] hover:text-white motion-reduce:transition-none'
+
+const split = (text: string, render: (word: string, i: number) => ReactNode) =>
   text.split(' ').map((word, i) => (
     <span key={i}>
-      <span
-        data-word
-        className="inline-block transition-[translate,background-color,color] duration-300 hover:-translate-y-1 hover:bg-[var(--color-primary)] hover:text-white motion-reduce:transition-none"
-      >
-        {word}
-      </span>{' '}
+      {render(word, i)}{' '}
     </span>
   ))
 
-// judul naik per kata dari balik masker
-const masked = (text: string, mark: string) =>
-  text.split(' ').map((word, i) => (
-    <span key={i} className="mr-[0.22em] inline-block overflow-hidden pb-[0.12em] pr-[0.06em] align-top">
-      <span {...{ [mark]: true }} className="inline-block">
-        {word}
-      </span>
+// menyala kata demi kata mengikuti scroll
+const words = (text: string) =>
+  split(text, (word) => (
+    <span data-word className="inline-block">
+      <span className={wordHover}>{word}</span>
+    </span>
+  ))
+
+// muncul naik kata demi kata
+const rise = (text: string) =>
+  split(text, (word) => (
+    <span data-up className="inline-block">
+      <span className={wordHover}>{word}</span>
     </span>
   ))
 
@@ -51,6 +57,53 @@ const Roll = ({ text, stagger = 20 }: { text: string; stagger?: number }) => (
     ))}
   </>
 )
+
+// label pendek dengan huruf bergulir saat disentuh
+// inverse: dipakai di latar biru, huruf penggantinya putih
+const HoverText = ({ text, inverse }: { text: string; inverse?: boolean }) => (
+  <span className={`group/roll inline-block ${inverse ? 'next' : ''}`}>
+    <span className="sr-only">{text}</span>
+    <span aria-hidden="true">
+      <Roll text={text} />
+    </span>
+  </span>
+)
+
+// teks diburamkan, baru terbaca setelah diklik
+const Censor = ({ text }: { text: string }) => {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      aria-label={open ? undefined : 'Click to reveal hidden text'}
+      className={`block text-left ${open ? 'cursor-text select-text' : 'group/censor cursor-pointer select-none'}`}
+    >
+      {/* tulisan tangan, butuh font Caveat di index.html */}
+      <span
+        aria-hidden="true"
+        className={`mb-3 inline-block -rotate-3 font-['Caveat',cursive] text-3xl font-bold leading-none tracking-normal text-[var(--color-primary)] transition-[opacity,visibility,color] duration-300 group-hover:text-white ${
+          open ? 'invisible opacity-0' : 'motion-safe:animate-bounce'
+        }`}
+      >
+        Click me!
+      </span>
+      <span className="block" aria-hidden={!open}>
+        {split(text, (word, i) => (
+          <span
+            className={`inline-block transition-[filter] duration-500 ${ease} ${
+              open ? 'blur-none' : 'blur-[0.22em] group-hover/censor:blur-[0.16em]'
+            }`}
+            style={{ transitionDelay: open ? `${i * 35}ms` : '0ms' }}
+          >
+            <span className={open ? wordHover : 'inline-block'}>{word}</span>
+          </span>
+        ))}
+      </span>
+    </button>
+  )
+}
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -79,22 +132,10 @@ const magnet = (e: PointerEvent<HTMLElement>, on: boolean) => {
   })
 }
 
-const Crosshair = () => (
-  <>
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-y-0 left-[var(--x)] w-px bg-white opacity-0 mix-blend-difference group-hover:opacity-100"
-    />
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-[var(--y)] h-px bg-white opacity-0 mix-blend-difference group-hover:opacity-100"
-    />
-  </>
-)
-
 function Project() {
   const { slug } = useParams()
   const pageRef = useRef<HTMLDivElement | null>(null)
+  const lenisRef = useRef<Lenis | null>(null)
 
   const currentIndex = projects.findIndex((item) => item.slug === slug)
   const project = projects[currentIndex]
@@ -122,7 +163,8 @@ function Project() {
         { scaleX: 1, ease: 'none', scrollTrigger: { start: 0, end: 'max', scrub: 0.3 } },
       )
 
-      // bab yang sedang dibaca
+      // bab aktif + garis progres tiap bab di indeks
+      const fills = all('[data-fill]')
       all('[data-chapter]').forEach((chapter, i) => {
         ScrollTrigger.create({
           trigger: chapter,
@@ -130,22 +172,70 @@ function Project() {
           end: 'bottom 50%',
           onToggle: (self) => self.isActive && setActive(i),
         })
+
+        gsap.fromTo(
+          fills[i],
+          { scaleX: 0 },
+          { scaleX: 1, ease: 'none', scrollTrigger: { trigger: chapter, start: 'top 50%', end: 'bottom 50%', scrub: true } },
+        )
       })
 
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         const q = gsap.utils.selector(pageRef)
 
-        // animasi masuk: tirai, lalu garis grid, judul, dan isi
+        // smooth scroll, disinkronkan dengan ScrollTrigger
+        const lenis = new Lenis({ lerp: 0.1 })
+        const raf = (time: number) => lenis.raf(time * 1000)
+        lenisRef.current = lenis
+        lenis.on('scroll', ScrollTrigger.update)
+        gsap.ticker.add(raf)
+        gsap.ticker.lagSmoothing(0)
+
+        // animasi masuk: garis grid, judul, lalu isi.
+        // kalau datang lewat PageTransition, tunggu sampai layar mulai terbuka
+        const delay = document.documentElement.dataset.transition === 'true' ? 1 : 0.1
+
+        const readyAt = gsap.ticker.time + delay
+        const wait = () => Math.max(0, readyAt - gsap.ticker.time)
+
         gsap
-          .timeline({ defaults: { ease: 'expo.out', duration: 1.2 } })
-          .from(q('[data-cover-word]'), { yPercent: 110, duration: 0.8, stagger: 0.07 }, 0.05)
-          .to(q('[data-cover-word]'), { yPercent: -110, duration: 0.5, stagger: 0.04, ease: 'power3.in' }, 1)
-          .to(q('[data-cover-meta]'), { autoAlpha: 0, duration: 0.3 }, 1.15)
-          .to(q('[data-column]'), { yPercent: -101, duration: 1, stagger: 0.05, ease: 'expo.inOut' }, 1.3)
-          .set(q('[data-cover]'), { display: 'none' })
-          .from(q('[data-rule]'), { scaleX: 0, transformOrigin: 'left center', stagger: 0.07, ease: 'expo.inOut' }, 1.75)
-          .from(q('[data-title-word]'), { yPercent: 110, stagger: 0.08 }, 2)
-          .from(q('[data-fade]'), { y: 24, autoAlpha: 0, stagger: 0.06, duration: 1 }, 2.15)
+          .timeline({ delay, defaults: { ease: 'expo.out', duration: 1.2 } })
+          .from(q('[data-rule]'), { scaleX: 0, transformOrigin: 'left center', stagger: 0.07, ease: 'expo.inOut' }, 0)
+          .from(q('[data-title-word]'), { yPercent: 110, stagger: 0.08 }, 0.25)
+          .from(q('[data-fade]'), { y: 24, autoAlpha: 0, stagger: 0.06, duration: 1 }, 0.4)
+
+        // garis grid ditarik saat masuk layar
+        q('[data-line]').forEach((line) => {
+          gsap.from(line, {
+            scaleX: 0,
+            transformOrigin: 'left center',
+            duration: 1.4,
+            ease: 'expo.inOut',
+            scrollTrigger: { trigger: line, start: 'top 90%', once: true },
+          })
+        })
+
+        // fade in naik, berurutan untuk elemen yang muncul bersamaan
+        gsap.set(q('[data-reveal]'), { y: 32, autoAlpha: 0 })
+        ScrollTrigger.batch(q('[data-reveal]'), {
+          start: 'top 90%',
+          once: true,
+          onEnter: (items) =>
+            gsap.to(items, { y: 0, autoAlpha: 1, duration: 1, delay: wait(), stagger: 0.08, ease: 'expo.out', overwrite: true }),
+        })
+
+        // paragraf muncul kata demi kata
+        q('[data-rise]').forEach((block) => {
+          const items = block.querySelectorAll('[data-up]')
+          gsap.set(items, { yPercent: 60, autoAlpha: 0 })
+          ScrollTrigger.create({
+            trigger: block,
+            start: 'top 90%',
+            once: true,
+            onEnter: () =>
+              gsap.to(items, { yPercent: 0, autoAlpha: 1, duration: 0.9, delay: wait(), stagger: 0.025, ease: 'expo.out' }),
+          })
+        })
 
         // foto melebar sampai penuh saat digulir
         gsap.fromTo(
@@ -154,7 +244,7 @@ function Project() {
           {
             clipPath: 'inset(0% 0% 0% 0%)',
             ease: 'none',
-            scrollTrigger: { trigger: q('[data-frame]')[0], start: 'top 90%', end: 'top 20%', scrub: 0.6 },
+            scrollTrigger: { trigger: q('[data-frame]')[0], start: 'top 90%', end: 'top 20%', scrub: true },
           },
         )
 
@@ -166,33 +256,30 @@ function Project() {
             yPercent: 6,
             scale: 1.14,
             ease: 'none',
-            scrollTrigger: { trigger: q('[data-frame]')[0], start: 'top bottom', end: 'bottom top', scrub: 0.6 },
+            scrollTrigger: { trigger: q('[data-frame]')[0], start: 'top bottom', end: 'bottom top', scrub: true },
           },
         )
 
-        q('[data-chapter]').forEach((chapter) => {
-          const c = gsap.utils.selector(chapter)
-
-          gsap.from(c('[data-chapter-rule]'), {
-            scaleX: 0,
-            transformOrigin: 'left center',
-            duration: 1.4,
-            ease: 'expo.inOut',
-            scrollTrigger: { trigger: chapter, start: 'top 85%', once: true },
-          })
-
-          // teks cerita menyala mengikuti scroll
+        // teks cerita menyala mengikuti scroll, sudah penuh sebelum lewat tengah layar
+        q('[data-story]').forEach((story) => {
           gsap.fromTo(
-            c('[data-word]'),
-            { opacity: 0.15 },
+            gsap.utils.selector(story)('[data-word]'),
+            { opacity: 0.2 },
             {
               opacity: 1,
               ease: 'none',
               stagger: 0.1,
-              scrollTrigger: { trigger: chapter, start: 'top 75%', end: 'bottom 60%', scrub: 0.4 },
+              scrollTrigger: { trigger: story, start: 'top 85%', end: 'bottom 55%', scrub: true },
             },
           )
         })
+
+        return () => {
+          gsap.ticker.remove(raf)
+          gsap.ticker.lagSmoothing(500, 33)
+          lenis.destroy()
+          lenisRef.current = null
+        }
       })
     },
     { scope: pageRef, dependencies: [slug], revertOnUpdate: true },
@@ -200,6 +287,13 @@ function Project() {
 
   if (!project) {
     return <NotFound />
+  }
+
+  const goTo = (i: number) => {
+    const el = pageRef.current?.querySelectorAll<HTMLElement>('[data-chapter]')[i]
+    if (!el) return
+    if (lenisRef.current) lenisRef.current.scrollTo(el)
+    else el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' })
   }
 
   const nextProject = projects[(currentIndex + 1) % projects.length]
@@ -218,6 +312,9 @@ function Project() {
     { label: 'The Outcome', text: project.outcome || project.description },
   ]
 
+  const story =
+    'max-w-[30ch] font-display text-2xl leading-[1.45] tracking-[-0.02em] md:text-4xl md:leading-[1.4] lg:col-span-8 lg:col-start-5'
+
   return (
     // key membuat elemen baru tiap ganti proyek, jadi animasi mulai dari awal
     <div ref={pageRef} key={project.slug} className="min-h-screen overflow-clip bg-white text-[#111]">
@@ -228,49 +325,33 @@ function Project() {
         style={{ transform: 'scaleX(0)' }}
       />
 
-      {/* Tirai animasi masuk */}
-      <div data-cover aria-hidden="true" className="fixed inset-0 z-[100] motion-reduce:hidden">
-        <div className="absolute inset-0 grid grid-cols-6">
-          {Array.from({ length: 6 }, (_, i) => (
-            <span data-column key={i} className="-mr-px block bg-[var(--color-primary)]" />
-          ))}
-        </div>
-
-        <div className="container-shell relative flex h-full flex-col justify-end gap-4 pb-12 text-white">
-          <div data-cover-meta className="flex justify-between gap-4 border-t border-current pt-3 text-sm font-bold">
-            <span className="tabular-nums">Project {number}</span>
-            <span className="tabular-nums">{project.year}</span>
-          </div>
-          <p className="font-display text-6xl font-bold leading-[0.95] tracking-[-0.055em] md:text-9xl">
-            {masked(project.title, 'data-cover-word')}
-          </p>
-        </div>
-      </div>
-
-      {/* Kepala halaman */}
+      {/* Kepala halaman: grid 12 kolom */}
       <header className="container-shell pb-16 pt-10 md:pb-24 md:pt-16">
-        <Link data-fade to="/work" aria-label="Back to Work" className="group group/roll inline-flex items-center gap-3 text-sm font-bold">
-          <ArrowLeft
-            size={16}
-            aria-hidden="true"
-            className={`transition-[translate,transform] duration-300 group-hover:-translate-x-2 ${ease}`}
-          />
-          <span aria-hidden="true">
-            <Roll text="Back to Work" />
+        <span data-rule className="block h-px bg-current" />
+        <div className="grid grid-cols-2 gap-x-8 gap-y-3 pt-3 text-sm font-bold md:grid-cols-12">
+          <div className="col-span-2 md:col-span-3">
+            <Link data-fade to="/work" aria-label="Back to Work" className="group group/roll inline-flex items-center gap-3">
+              <ArrowLeft
+                size={16}
+                aria-hidden="true"
+                className={`transition-[translate,transform] duration-300 group-hover:-translate-x-2 ${ease}`}
+              />
+              <span aria-hidden="true">
+                <Roll text="Back to Work" />
+              </span>
+            </Link>
+          </div>
+          <span data-fade className="md:col-span-6 md:col-start-4">
+            <HoverText text={project.category} />
           </span>
-        </Link>
-
-        <span data-rule className="mt-8 block h-px bg-current" />
-        <div className="flex justify-between gap-4 pt-3 text-sm font-bold">
-          <span data-fade className="tabular-nums">
-            {number} / {pad(projects.length)}
+          <span data-fade className="text-right tabular-nums md:col-span-3">
+            <HoverText text={`${number} / ${pad(projects.length)}`} />
           </span>
-          <span data-fade>{project.category}</span>
         </div>
 
         <h1
           aria-label={project.title}
-          className="py-12 font-display text-[clamp(3.5rem,11vw,10rem)] font-bold leading-[0.92] tracking-[-0.065em] md:py-20"
+          className="pb-12 pt-16 font-display text-[clamp(3.5rem,12vw,11rem)] font-bold leading-[0.9] tracking-[-0.065em] md:pb-20 md:pt-28"
         >
           <span aria-hidden="true">
             {project.title.split(' ').map((word, w) => (
@@ -287,37 +368,39 @@ function Project() {
           </span>
         </h1>
 
-        {/* Lembar spesifikasi di kiri, ringkasan di kanan */}
-        <div className="grid grid-cols-1 gap-x-8 gap-y-12 lg:grid-cols-12">
-          <dl className="order-2 lg:order-1 lg:col-span-5">
-            {meta.map((item) => (
-              <div key={item.label}>
-                <span data-rule className="block h-px bg-current" />
-                <div data-fade>
-                  <div className="group relative grid grid-cols-3 gap-4 py-3 text-sm">
-                    <span
-                      aria-hidden="true"
-                      className={`absolute inset-0 origin-left scale-x-0 bg-[var(--color-primary)] transition-[scale,transform] duration-500 group-hover:scale-x-100 ${ease}`}
-                    />
-                    <dt className={`relative transition-[translate,color] duration-500 group-hover:translate-x-3 group-hover:text-white ${ease}`}>
-                      {item.label}
-                    </dt>
-                    <dd className={`relative col-span-2 font-bold tabular-nums transition-[translate,color] duration-500 group-hover:translate-x-3 group-hover:text-white ${ease}`}>
-                      {item.value}
-                    </dd>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </dl>
-
-          <p
-            data-fade
-            className="order-1 text-xl leading-8 tracking-[-0.01em] md:text-3xl md:leading-[1.4] lg:order-2 lg:col-span-6 lg:col-start-7"
-          >
-            {project.description}
+        {/* Ringkasan: label di kiri, paragraf rata kiri di kolom ke-4 */}
+        <span data-rule className="block h-px bg-current" />
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 pb-16 pt-4 lg:grid-cols-12 md:pb-24">
+          <span data-reveal className="text-sm font-bold lg:col-span-3">
+            <HoverText text="Overview" />
+          </span>
+          <p data-rise className="max-w-[32ch] text-2xl leading-[1.4] tracking-[-0.02em] md:text-4xl md:leading-[1.3] lg:col-span-9">
+            {rise(project.description)}
           </p>
         </div>
+
+        {/* Spesifikasi: empat kolom sejajar */}
+        <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
+          {meta.map((item) => (
+            <div key={item.label}>
+              <span data-rule className="block h-px bg-current" />
+              <div data-reveal className="h-full">
+                <div className="group relative h-full pb-8 pt-3 text-sm">
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-0 origin-top scale-y-0 bg-[var(--color-primary)] transition-[scale,transform] duration-500 group-hover:scale-y-100 ${ease}`}
+                  />
+                  <dt className={`relative transition-[translate,color] duration-500 group-hover:translate-x-3 group-hover:text-white ${ease}`}>
+                    {item.label}
+                  </dt>
+                  <dd className={`relative mt-6 text-lg font-bold leading-snug tabular-nums transition-[translate,color] duration-500 group-hover:translate-x-3 group-hover:text-white ${ease}`}>
+                    {item.label === 'Client' ? <Censor text={item.value} /> : split(item.value, (word) => <HoverText text={word} inverse />)}
+                  </dd>
+                </div>
+              </div>
+            </div>
+          ))}
+        </dl>
       </header>
 
       {/* Foto utama */}
@@ -343,7 +426,6 @@ function Project() {
               }`}
             />
           </span>
-          <Crosshair />
           <span className="absolute bottom-4 right-[8%] flex items-center gap-2 bg-white px-3 py-2 text-xs font-bold">
             {zoomed ? <Minus size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
             {zoomed ? 'Zoom out' : 'Zoom in'}
@@ -351,55 +433,70 @@ function Project() {
         </button>
       </div>
 
-      {/* Cerita proyek: indeks bab menempel di kiri */}
-      <div className="container-shell grid grid-cols-1 gap-x-8 py-16 md:py-28 lg:grid-cols-12">
-        <nav aria-label="Project chapters" className="hidden self-start lg:sticky lg:top-28 lg:col-span-3 lg:block">
-          {chapters.map((chapter, i) => (
-            <button
-              key={chapter.label}
-              type="button"
-              aria-current={active === i}
-              onClick={() =>
-                pageRef.current
-                  ?.querySelectorAll('[data-chapter]')
-                  [i]?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' })
-              }
-              className="group relative flex w-full cursor-pointer gap-4 border-t border-current py-4 text-left text-sm font-bold"
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute -top-px left-0 h-[3px] bg-[var(--color-primary)] transition-[width] duration-500 ${ease} ${
-                  active === i ? 'w-full' : 'w-0 group-hover:w-8'
-                }`}
-              />
-              <span className="tabular-nums">{pad(i + 1)}</span>
-              <span className={`transition-[translate,transform] duration-300 group-hover:translate-x-2 ${ease}`}>
-                {chapter.label}
-              </span>
-            </button>
-          ))}
+      {/* Keterangan foto */}
+      <div className="container-shell pt-4">
+        <p data-reveal className="flex justify-between gap-4 text-sm font-bold">
+          <HoverText text="Fig. 01" />
+          <HoverText text={project.title} />
+        </p>
+      </div>
+
+      {/* Cerita proyek: indeks bab menempel di atas */}
+      <div className="pt-20 md:pt-28">
+        <nav
+          aria-label="Project chapters"
+          className="sticky top-[var(--nav-offset,5rem)] z-20 bg-white before:absolute before:inset-x-0 before:bottom-full before:h-[var(--nav-offset,5rem)] before:bg-white"
+        >
+          <div className="container-shell grid grid-cols-3 gap-x-4 md:gap-x-8">
+            {chapters.map((chapter, i) => (
+              <button
+                key={chapter.label}
+                type="button"
+                aria-current={active === i ? 'step' : undefined}
+                onClick={() => goTo(i)}
+                className="group relative flex cursor-pointer flex-col gap-1 py-4 text-left text-xs font-bold md:flex-row md:gap-4 md:text-sm"
+              >
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-current" />
+                <span data-fill aria-hidden="true" className="absolute inset-x-0 top-0 h-1 origin-left bg-[var(--color-primary)]" style={{ transform: 'scaleX(0)' }} />
+                <span className={`tabular-nums ${active === i ? 'text-[var(--color-primary)]' : ''}`}>{pad(i + 1)}</span>
+                <span className={`transition-[translate,transform] duration-300 group-hover:translate-x-2 ${ease}`}>
+                  {chapter.label}
+                </span>
+              </button>
+            ))}
+          </div>
         </nav>
 
-        <div className="lg:col-span-9">
+        <div className="container-shell pb-16 pt-12 md:pb-28 md:pt-20">
           {chapters.map((chapter, i) => (
-            <section key={chapter.label} data-chapter className="scroll-mt-28 pb-20 last:pb-0 md:pb-32">
-              <span data-chapter-rule className="block h-px bg-current" />
-              <div className="group/roll flex items-baseline justify-between gap-4 pt-4">
-                <h2 aria-label={chapter.label} className="text-sm font-bold">
-                  <span aria-hidden="true">
-                    <Roll text={chapter.label} />
+            <section key={chapter.label} data-chapter className="scroll-mt-40 pb-20 last:pb-0 md:pb-36">
+              <span data-line className="block h-px bg-current" />
+              <div className="grid grid-cols-1 gap-x-8 gap-y-8 pt-4 lg:grid-cols-12">
+                <div className="group/roll flex items-baseline justify-between gap-4 self-start lg:sticky lg:top-48 lg:col-span-3 lg:flex-col lg:justify-start">
+                  <span
+                    data-reveal
+                    aria-hidden="true"
+                    className="order-2 font-display text-6xl font-bold leading-none tracking-[-0.06em] tabular-nums md:text-9xl lg:order-1"
+                  >
+                    <Roll text={pad(i + 1)} stagger={60} />
                   </span>
-                </h2>
-                <span
-                  aria-hidden="true"
-                  className="font-display text-5xl font-bold tracking-[-0.06em] tabular-nums md:text-8xl"
-                >
-                  <Roll text={pad(i + 1)} stagger={60} />
-                </span>
+                  <h2 data-reveal aria-label={chapter.label} className="order-1 text-sm font-bold lg:order-2">
+                    <span aria-hidden="true">
+                      <Roll text={chapter.label} />
+                    </span>
+                  </h2>
+                </div>
+                {/* bab pertama terbuka, dua berikutnya disensor */}
+                {i === 0 ? (
+                  <p data-story className={story}>
+                    {words(chapter.text)}
+                  </p>
+                ) : (
+                  <div data-reveal className={story}>
+                    <Censor text={chapter.text} />
+                  </div>
+                )}
               </div>
-              <p className="mt-8 font-display text-3xl leading-[1.35] tracking-[-0.03em] md:text-5xl md:leading-[1.25]">
-                {words(chapter.text)}
-              </p>
             </section>
           ))}
         </div>
@@ -409,10 +506,7 @@ function Project() {
       <Link
         to={`/work/${nextProject.slug}`}
         aria-label={`Next project: ${nextProject.title}`}
-        onPointerMove={(e) => {
-          track(e)
-          magnet(e, true)
-        }}
+        onPointerMove={(e) => magnet(e, true)}
         onPointerLeave={(e) => magnet(e, false)}
         className="next group group/roll relative block overflow-hidden border-t border-current"
       >
@@ -425,9 +519,11 @@ function Project() {
           className={`container-shell relative grid grid-cols-1 gap-8 py-12 transition-[color] duration-500 group-hover:text-white group-focus-visible:text-white md:py-20 lg:grid-cols-12 ${ease}`}
         >
           <span className="flex flex-col justify-between gap-8 lg:col-span-7">
-            <span className="text-sm font-bold">Next Project, {nextProject.category}</span>
+            <span data-reveal className="text-sm font-bold">
+              <Roll text="Next Project," /> <Roll text={nextProject.category} />
+            </span>
             <span className="flex items-end justify-between gap-6">
-              <span className="font-display text-5xl font-bold leading-[0.95] tracking-[-0.06em] md:text-8xl">
+              <span data-reveal className="font-display text-5xl font-bold leading-[0.95] tracking-[-0.06em] md:text-8xl">
                 {nextProject.title.split(' ').map((word, i) => (
                   <span key={i} className="mr-[0.22em] inline-block">
                     <Roll text={word} />
@@ -453,7 +549,6 @@ function Project() {
             />
           </span>
         </span>
-        <Crosshair />
       </Link>
     </div>
   )
