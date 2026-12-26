@@ -69,9 +69,25 @@ const HoverText = ({ text, inverse }: { text: string; inverse?: boolean }) => (
   </span>
 )
 
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
 // teks diburamkan, baru terbaca setelah diklik
 const Censor = ({ text }: { text: string }) => {
   const [open, setOpen] = useState(false)
+  const labelRef = useRef<HTMLSpanElement>(null)
+
+  // "Spoiler!" muncul dengan efek membal
+  useGSAP(
+    () => {
+      if (!open || calm()) return
+      gsap.fromTo(
+        labelRef.current,
+        { scale: 0, rotate: 18 },
+        { scale: 1, rotate: -3, duration: 0.7, ease: 'back.out(2.5)' },
+      )
+    },
+    { dependencies: [open] },
+  )
 
   return (
     <button
@@ -82,12 +98,13 @@ const Censor = ({ text }: { text: string }) => {
     >
       {/* tulisan tangan, butuh font Caveat di index.html */}
       <span
+        ref={labelRef}
         aria-hidden="true"
-        className={`mb-3 inline-block -rotate-3 font-['Caveat',cursive] text-3xl font-bold leading-none tracking-normal text-[var(--color-primary)] transition-[opacity,visibility,color] duration-300 group-hover:text-white ${
-          open ? 'invisible opacity-0' : 'motion-safe:animate-bounce'
-        }`}
+        className="mb-3 inline-block -rotate-3 font-['Caveat',cursive] text-3xl font-bold leading-none tracking-normal text-[var(--color-primary)] transition-[color] duration-300 group-hover:text-white"
       >
-        Click me!
+        <span className={`inline-block ${open ? '' : 'motion-safe:animate-bounce'}`}>
+          {open ? 'HIHUUUUU' : 'kiw kiw!'}
+        </span>
       </span>
       <span className="block" aria-hidden={!open}>
         {split(text, (word, i) => (
@@ -104,8 +121,6 @@ const Censor = ({ text }: { text: string }) => {
     </button>
   )
 }
-
-const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // posisi kursor disimpan di CSS variable, tanpa render ulang
 const track = (e: PointerEvent<HTMLElement>) => {
