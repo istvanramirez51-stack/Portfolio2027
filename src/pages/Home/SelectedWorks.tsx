@@ -1,3 +1,4 @@
+
 import { useRef, type FocusEvent } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -286,7 +287,7 @@ function SelectedWorks() {
                 <span className="relative block aspect-[4/3] overflow-hidden bg-[#111] lg:col-span-8 lg:aspect-auto lg:min-h-0">
                   <span
                     data-photo
-                    className="absolute -inset-[10%] block"
+                    className="absolute inset-0 block"
                   >
                     <img
                       src={work.image}
@@ -299,7 +300,7 @@ function SelectedWorks() {
                         )
                         event.currentTarget.style.display = 'none'
                       }}
-                      className={`h-full w-full object-cover transition-[filter,scale,transform] group-hover:scale-110 lg:grayscale lg:group-hover:grayscale-0 lg:group-focus-visible:grayscale-0 ${SMOOTH}`}
+                      className={`h-full w-full object-cover transition-[filter] lg:grayscale lg:group-hover:grayscale-0 lg:group-focus-visible:grayscale-0 ${SMOOTH}`}
                     />
                   </span>
 
